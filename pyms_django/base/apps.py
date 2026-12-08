@@ -11,3 +11,6 @@ class BaseAppConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "pyms_django.base"
     verbose_name = "PyMS Django Base"
+
+    def ready(self) -> None:
+        from pyms_django.base import checks  # noqa: F401

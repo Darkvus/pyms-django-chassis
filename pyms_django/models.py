@@ -40,6 +40,14 @@ class SoftDeleteQuerySet(QuerySet["BaseModel"]):
         return super().delete()
 
 
+class AllItemsQuerySet(QuerySet["BaseModel"]):
+    """QuerySet over every record: ``delete`` stays physical, as in plain Django."""
+
+    def hard_delete(self) -> tuple[int, dict[str, int]]:
+        """Permanently delete all records in the queryset."""
+        return super().delete()
+
+
 class ActiveItemManager(models.Manager["BaseModel"]):
     """Manager that filters only active (non-deleted) records."""
 
@@ -69,7 +77,7 @@ class BaseModel(models.Model):
     active = models.BooleanField(default=True)
 
     objects: ClassVar[ActiveItemManager] = ActiveItemManager()
-    all_objects: ClassVar[models.Manager[BaseModel]] = models.Manager()
+    all_objects: ClassVar[models.Manager[BaseModel]] = models.Manager.from_queryset(AllItemsQuerySet)()
 
     class Meta:
         abstract = True
