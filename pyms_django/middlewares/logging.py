@@ -6,11 +6,13 @@ import contextlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Final
 
 from django.conf import settings
+from django.http import QueryDict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +28,36 @@ EXCLUDED_PATHS: Final[list[str]] = [
     "static",
     "dependencies",
 ]
+
+MASK: Final[str] = "***"
+SENSITIVE_NAMES: Final[re.Pattern[str]] = re.compile(
+    r"passw|passwd|pwd|secret|token|authorization|cookie|api[-_]?key|session|credential|signature",
+    re.IGNORECASE,
+)
+
+
+def _redact(value: Any, extra: set[str]) -> Any:  # noqa: ANN401
+    """Recursively mask sensitive keys in dicts and lists."""
+    if isinstance(value, dict):
+        return {
+            key: MASK if SENSITIVE_NAMES.search(str(key)) or str(key).lower() in extra else _redact(item, extra)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact(item, extra) for item in value]
+    return value
+
+
+def _safe_url(request: HttpRequest) -> str:
+    """Absolute URL with sensitive query parameters masked."""
+    url = request.build_absolute_uri()
+    if not request.META.get("QUERY_STRING"):
+        return url
+    query = QueryDict(request.META["QUERY_STRING"], mutable=True)
+    for key in list(query):
+        if SENSITIVE_NAMES.search(key):
+            query.setlist(key, [MASK])
+    return f"{url.split('?', 1)[0]}?{query.urlencode(safe='*')}"
 
 
 def _get_counter() -> object | None:
@@ -85,7 +117,7 @@ class RequestLoggingMiddleware:
         return any(excluded in path for excluded in EXCLUDED_PATHS)
 
     def _get_request_payload(self, request: HttpRequest) -> dict[str, Any] | str:
-        """Extract the request body, masking fields listed in ``DISABLED_PAYLOAD_LOGGING``.
+        """Extract the request body, masking secrets and ``DISABLED_PAYLOAD_LOGGING`` fields.
 
         Args:
             request: The incoming HTTP request.
@@ -94,18 +126,12 @@ class RequestLoggingMiddleware:
             Parsed JSON payload dict with sensitive fields masked, or an empty string.
         """
         disabled_logging: dict[str, list[str]] = getattr(settings, "DISABLED_PAYLOAD_LOGGING", {})
-        endpoint = request.path
-        disabled_fields = disabled_logging.get(endpoint, [])
+        disabled_fields = {name.lower() for name in disabled_logging.get(request.path, [])}
 
         try:
             body = request.body.decode("utf-8")
             if body:
-                payload = json.loads(body)
-                if isinstance(payload, dict) and disabled_fields:
-                    for field_name in disabled_fields:
-                        if field_name in payload:
-                            payload[field_name] = "***"
-                return payload
+                return _redact(json.loads(body), disabled_fields)
         except (json.JSONDecodeError, UnicodeDecodeError):
             return ""
         return ""
@@ -126,7 +152,7 @@ class RequestLoggingMiddleware:
                 headers[header_name] = value
             elif key in ("CONTENT_TYPE", "CONTENT_LENGTH"):
                 headers[key.replace("_", "-").title()] = value
-        return headers
+        return _redact(headers, set())
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
         if self._should_skip(request.path):
@@ -138,7 +164,7 @@ class RequestLoggingMiddleware:
         logger.info(
             "REQUEST",
             extra={
-                "url": request.build_absolute_uri(),
+                "url": _safe_url(request),
                 "method": request.method,
                 "headers": self._get_request_headers(request),
                 "payload": self._get_request_payload(request),
@@ -152,7 +178,7 @@ class RequestLoggingMiddleware:
 
         # Log RESPONSE
         log_data: dict[str, Any] = {
-            "url": request.build_absolute_uri(),
+            "url": _safe_url(request),
             "method": request.method,
             "status_code": response.status_code,
             "response_time_ms": round(elapsed_ms, 2),

@@ -26,6 +26,7 @@ DEBUG: bool = os.environ.get("DJANGO_DEBUG", "false").lower() == "true"
 ALLOWED_HOSTS: list[str] = os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",")
 
 # --- Multi-tenant ---
+# To enable it, call ``configure_multitenancy(globals())`` at the end of your settings.
 TENANT_MODEL: str = "tenants.Tenant"
 TENANT_DOMAIN_MODEL: str = "tenants.Domain"
 DATABASE_ROUTERS: list[str] = ["pyms_django.db.database_routers.ReadWriteRouter"]
@@ -45,21 +46,6 @@ DISABLED_PAYLOAD_LOGGING: dict[str, list[str]] = {}
 INSTALLED_APPS: list[str] = [
     *SHARED_APPS,
 ]
-
-# Conditionally add tenant apps
-if MULTITENANT:
-    try:
-        import django_tenants  # noqa: F401
-
-        INSTALLED_APPS = [
-            "django_tenants",
-            *SHARED_APPS,
-            "pyms_django.tenants",
-            *TENANT_APPS,
-        ]
-        DATABASE_ROUTERS = ["django_tenants.routers.TenantSyncRouter", *DATABASE_ROUTERS]
-    except ImportError:
-        pass
 
 # Conditionally add drf-spectacular
 try:
@@ -97,17 +83,6 @@ except ImportError:
 # --- Middleware ---
 MIDDLEWARE: list[str] = list(SHARED_MIDDLEWARE)
 
-if MULTITENANT:
-    try:
-        import django_tenants  # noqa: F401
-
-        MIDDLEWARE = [
-            "django_tenants.middleware.main.TenantMainMiddleware",
-            *MIDDLEWARE,
-        ]
-    except ImportError:
-        pass
-
 if DEBUG:
     try:
         import debug_toolbar  # noqa: F401
@@ -144,14 +119,6 @@ DATABASES: dict[str, dict[str, Any]] = {
         "PORT": os.environ.get("DATABASE_PORT", ""),
     },
 }
-
-if MULTITENANT:
-    try:
-        import django_tenants  # noqa: F401
-
-        DATABASES["default"]["ENGINE"] = "django_tenants.postgresql_backend"
-    except ImportError:
-        pass
 
 ACTIVE_DATABASE_READ: bool = os.environ.get("ACTIVE_DATABASE_READ", "false").lower() == "true"
 if ACTIVE_DATABASE_READ:

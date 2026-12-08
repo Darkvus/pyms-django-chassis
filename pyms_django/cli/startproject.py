@@ -113,6 +113,14 @@ def _create_config_settings(
     """Create config/settings/ package with base.py and dev.py."""
     url_module = f"apps.{module_name}.{actor}.api.v1.urls" if actor else f"apps.{module_name}.api.v1.urls"
 
+    tenant_import = "from pyms_django.settings.multitenant import configure_multitenancy\n" if multitenant else ""
+    tenant_setup = (
+        f'\nTENANT_APPS = ["apps.{module_name}"]\n\n'
+        "# Keep this as the last statement.\nconfigure_multitenancy(globals())\n"
+        if multitenant
+        else ""
+    )
+
     base_content = f'''"""
     Base settings for {service_name}.
 
@@ -121,7 +129,7 @@ def _create_config_settings(
 from __future__ import annotations
 
 from pyms_django.settings.main import *  # noqa: F401,F403
-
+{tenant_import}
 SERVICE_NAME = "{service_name}"
 BASE_PATH = "{base_path}"
 MULTITENANT = {multitenant}
@@ -131,7 +139,7 @@ INSTALLED_APPS = [*INSTALLED_APPS, "apps.{module_name}"]  # type: ignore[name-de
 LOCAL_APPS: list[tuple[str, str]] = [
     ("{url_module}", BASE_PATH),
 ]
-'''
+{tenant_setup}'''
 
     dev_content = f'''"""
     Development settings for {service_name}.

@@ -1,6 +1,6 @@
 [project]
 name = "pyms-django-chassis"
-version = "1.0.0"
+version = "1.0.1"
 description = "Open-source Django chassis for building microservices with cross-cutting concerns out of the box"
 license = "MIT"
 authors = [{ name = "PyMS Contributors" }]

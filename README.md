@@ -404,6 +404,8 @@ Fields `trace` and `span` are populated from the active OpenTelemetry span when 
 
 ### Masking sensitive payloads
 
+Passwords, tokens, cookies, API keys and similar names are always masked in headers, query strings and JSON bodies. Add other fields per path:
+
 ```python
 # config/settings/base.py
 DISABLED_PAYLOAD_LOGGING = {
@@ -452,19 +454,24 @@ Enable schema-based multi-tenancy (PostgreSQL only):
 # config/settings/base.py
 from pyms_django.settings.main import *  # noqa: F401,F403
 
-MULTITENANT = True
+from pyms_django.settings.multitenant import configure_multitenancy
 
-TENANT_APPS: list[str] = [
-    "apps.orders",
-]
+MULTITENANT = True
+INSTALLED_APPS = [*INSTALLED_APPS, "apps.orders"]
+TENANT_APPS: list[str] = ["apps.orders"]
+
+configure_multitenancy(globals())  # keep it as the last statement
 ```
 
-When `MULTITENANT = True` the chassis automatically:
+`configure_multitenancy` then:
 
 - Sets `DATABASES["default"]["ENGINE"]` to `django_tenants.postgresql_backend`
 - Prepends `TenantMainMiddleware` as the first middleware
-- Rebuilds `INSTALLED_APPS` with the required `django_tenants` ordering
+- Builds `SHARED_APPS` and `INSTALLED_APPS` in the order `django_tenants` requires
+- Creates users, sessions and content types in every tenant schema
 - Adds `TenantSyncRouter` to `DATABASE_ROUTERS`
+
+Setting `MULTITENANT = True` without it makes `manage.py check` fail with `pyms_django.E001`.
 
 > [!IMPORTANT]
 > The `tenant` extra must be installed: `pip install "pyms-django-chassis[tenant]"`
